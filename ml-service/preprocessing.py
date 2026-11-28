@@ -6,6 +6,7 @@ import uuid
 SAMPLE_RATE = 16000
 N_MFCC = 13
 INPUT_SIZE = (128, 128)
+SPECTROGRAM_SUBDIR = 'spectrograms'
 
 
 def preprocess_input_audio(audio_path):
@@ -24,8 +25,9 @@ def preprocess_input_audio(audio_path):
 def generate_spectrogram(audio_path, output_dir='.'):
     """Render a log-frequency spectrogram and return the file path.
 
-    A unique filename is used so concurrent requests cannot overwrite each
-    other's image.
+    Images are written to ``<output_dir>/spectrograms`` (or directly to
+    ``output_dir`` when it already points at that folder). A unique filename is
+    used so concurrent requests cannot overwrite each other's image.
     """
     # Imported lazily so the module can be imported without the plotting stack.
     import librosa
@@ -36,6 +38,10 @@ def generate_spectrogram(audio_path, output_dir='.'):
     import matplotlib.pyplot as plt
     import numpy as np
 
+    spectrogram_dir = output_dir
+    if os.path.basename(os.path.normpath(output_dir)) != SPECTROGRAM_SUBDIR:
+        spectrogram_dir = os.path.join(output_dir, SPECTROGRAM_SUBDIR)
+
     audio, sr = librosa.load(audio_path, sr=SAMPLE_RATE)
     figure = plt.figure(figsize=(10, 4))
     try:
@@ -44,8 +50,8 @@ def generate_spectrogram(audio_path, output_dir='.'):
         plt.colorbar(format='%+2.0f dB')
         plt.title('Spectrogram')
 
-        os.makedirs(output_dir, exist_ok=True)
-        output_path = os.path.join(output_dir, f'spectrogram_{uuid.uuid4().hex}.png')
+        os.makedirs(spectrogram_dir, exist_ok=True)
+        output_path = os.path.join(spectrogram_dir, f'spectrogram_{uuid.uuid4().hex}.png')
         figure.savefig(output_path)
     finally:
         plt.close(figure)

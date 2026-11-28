@@ -120,9 +120,19 @@ Multipart upload with a single `file` field. Accepted formats: `wav`, `mp3`, `fl
 {
   "classification": "Fake",
   "confidence": 0.9134,
-  "spectrogram": "uploads/spectrogram_9f2c....png"
+  "spectrogram": "uploads/spectrograms/spectrogram_9f2c....png",
+  "spectrogram_url": "/api/spectrograms/spectrogram_9f2c....png"
 }
 ```
+
+`spectrogram_url` is the browser-loadable image URL. The legacy `spectrogram` field is
+deprecated and will be removed in a future release.
+
+### `GET /api/spectrograms/<filename>`
+
+Serves generated spectrogram PNGs from `UPLOAD_FOLDER/spectrograms` with
+`Cache-Control: public, max-age=3600, immutable`. Invalid filenames and missing files return
+a JSON `404`.
 
 ### `POST /transcribe`
 

@@ -52,12 +52,18 @@ Classify a single audio clip.
 {
   "classification": "Real",
   "confidence": 0.8732,
-  "spectrogram": "uploads/spectrogram_5f1d9c.png"
+  "spectrogram": "uploads/spectrograms/spectrogram_5f1d9c.png",
+  "spectrogram_url": "/api/spectrograms/spectrogram_5f1d9c.png"
 }
 ```
 
 `confidence` is the raw model output for the positive (real) class, rounded to four decimals.
 `classification` is `Real` when `confidence > 0.5`, otherwise `Fake`.
+
+`spectrogram_url` is the relative URL of the generated image (see
+[`GET /api/spectrograms/<filename>`](#get-apispectrogramsfilename)). The `spectrogram` field
+still contains the local filesystem path for backwards compatibility, but it is **deprecated**
+and will be removed in a future release; new clients should use `spectrogram_url`.
 
 **400** — no file, empty filename, or unsupported extension:
 
@@ -121,6 +127,26 @@ The possible codes are `AUDIO_TOO_SHORT`, `AUDIO_TOO_LONG`, and `AUDIO_SILENT`.
 ```
 
 The uploaded file is deleted after inference, whether or not prediction succeeds.
+
+---
+
+## GET /api/spectrograms/<filename>
+
+Serve a generated spectrogram PNG from `UPLOAD_FOLDER/spectrograms`. Only plain filenames
+matching the generated `spectrogram_<id>.png` pattern are accepted; path separators and
+traversal attempts are rejected, and files elsewhere under `UPLOAD_FOLDER` are never exposed.
+
+**200** — the image bytes, with `Content-Type: image/png` and
+`Cache-Control: public, max-age=3600, immutable`.
+
+**404** — the file does not exist or the filename is invalid:
+
+```json
+{
+  "error": "Resource not found",
+  "code": "NOT_FOUND"
+}
+```
 
 ---
 

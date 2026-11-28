@@ -1,11 +1,21 @@
 import os
 import random
+import re
 import smtplib
 import uuid
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
-from flask import Blueprint, Flask, abort, current_app, has_app_context, jsonify, request
+from flask import (
+    Blueprint,
+    Flask,
+    abort,
+    current_app,
+    has_app_context,
+    jsonify,
+    request,
+    send_from_directory,
+)
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
@@ -15,6 +25,8 @@ from validators import allowed_audio_content, allowed_audio_file, validate_audio
 _model = None
 
 FORM_MIMETYPES = frozenset({'multipart/form-data', 'application/x-www-form-urlencoded'})
+SPECTROGRAM_SUBDIR = 'spectrograms'
+SPECTROGRAM_FILENAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]*\.png$', re.IGNORECASE)
 SIGNAL_ERROR_MESSAGES = {
     'AUDIO_TOO_SHORT': 'Audio is too short',
     'AUDIO_TOO_LONG': 'Audio is too long',
@@ -123,6 +135,22 @@ def health_check():
     })
 
 
+@api.route('/api/spectrograms/<filename>', methods=['GET'])
+def serve_spectrogram(filename):
+    """Serve a generated spectrogram from UPLOAD_FOLDER/spectrograms.
+
+    Only plain PNG filenames are accepted; path separators and traversal
+    sequences are rejected before touching the filesystem.
+    """
+    if not SPECTROGRAM_FILENAME_RE.fullmatch(filename):
+        abort(404)
+
+    directory = os.path.join(current_app.config['UPLOAD_FOLDER'], SPECTROGRAM_SUBDIR)
+    response = send_from_directory(directory, filename, mimetype='image/png')
+    response.headers['Cache-Control'] = 'public, max-age=3600, immutable'
+    return response
+
+
 @api.route('/api/predict', methods=['POST'])
 def predict():
     """Classify an uploaded audio clip as real or deepfake.
@@ -182,10 +210,12 @@ def predict():
         if os.path.exists(audio_path):
             os.remove(audio_path)
 
+    spectrogram_filename = os.path.basename(os.path.normpath(spectrogram_path))
     return jsonify({
         'classification': classification,
         'confidence': round(confidence, 4),
         'spectrogram': spectrogram_path,
+        'spectrogram_url': f'/api/spectrograms/{spectrogram_filename}',
     })
 
 
