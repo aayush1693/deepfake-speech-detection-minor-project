@@ -20,6 +20,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
 from config import config
+from request_logging import setup_request_logging
 from validators import allowed_audio_content, allowed_audio_file, validate_audio_signal
 
 _model = None
@@ -291,6 +292,8 @@ def create_app(config_object=None):
             app.config.from_object(config_object)
 
     app.config['MAX_CONTENT_LENGTH'] = app.config['MAX_UPLOAD_BYTES']
+
+    setup_request_logging(app)
 
     app.register_error_handler(400, handle_bad_request)
     app.register_error_handler(404, handle_not_found)

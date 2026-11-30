@@ -20,6 +20,27 @@ Every error response keeps the original HTTP status code and uses the same JSON 
 
 ---
 
+## Request correlation (`X-Request-ID`)
+
+Clients may send an `X-Request-ID` request header to correlate a call across nginx, this
+service, and the Spring backend:
+
+```
+X-Request-ID: 4bf8d4c2e5a14d3b9f0c1a2b3c4d5e6f
+```
+
+The value is echoed back unchanged. If the header is absent (or blank), the service generates a
+32-character lowercase hex `uuid4()` value instead. Every response carries the `X-Request-ID`
+header, including JSON errors (4xx/5xx) and binary spectrogram responses, so callers can always
+log the same identifier.
+
+The service emits one structured JSON log line per request containing `timestamp`, `level`,
+`logger`, `request_id`, `method`, `path`, `status`, `duration_ms`, `remote_addr`, and
+`model_present`. Only request metadata is logged: file contents and provider API keys are never
+written to the logs. Existing Flask/Werkzeug access and error logs are unchanged.
+
+---
+
 ## GET /api/health
 
 Liveness probe. Does not load the model, so it is cheap to poll.
