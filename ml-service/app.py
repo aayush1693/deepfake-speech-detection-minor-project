@@ -2,6 +2,7 @@ import os
 import random
 import re
 import smtplib
+import threading
 import uuid
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -24,6 +25,7 @@ from request_logging import setup_request_logging
 from validators import allowed_audio_content, allowed_audio_file, validate_audio_signal
 
 _model = None
+_model_lock = threading.Lock()
 
 FORM_MIMETYPES = frozenset({'multipart/form-data', 'application/x-www-form-urlencoded'})
 SPECTROGRAM_SUBDIR = 'spectrograms'
@@ -90,23 +92,51 @@ def handle_internal_server_error(error):
     return error_response('Internal server error', 'INTERNAL_SERVER_ERROR', 500)
 
 
+def load_model_from_disk(model_path):
+    """Load Keras weights from *model_path*.
+
+    Kept as a separate function so the load can be replaced in tests and so
+    TensorFlow is only imported when a model is actually needed.
+    """
+    from tensorflow.keras.models import load_model
+
+    return load_model(model_path)
+
+
 def get_model():
-    """Load the Keras model on first use.
+    """Return the shared Keras model, loading it on first use.
 
     Loading lazily means the service can start (and answer /api/health)
-    even when the weights file has not been downloaded yet. The TensorFlow
-    import lives here so the app can be imported without the ML stack.
+    even when the weights file has not been downloaded yet. A lock with
+    double-checked locking guarantees that concurrent first callers share a
+    single model object instead of each loading their own copy.
     """
     global _model
     if _model is None:
-        model_path = current_app.config['MODEL_PATH'] if has_app_context() else config.MODEL_PATH
-        if not os.path.exists(model_path):
-            raise RuntimeError(f'Model not found at {model_path}')
+        with _model_lock:
+            if _model is None:
+                model_path = (
+                    current_app.config['MODEL_PATH'] if has_app_context() else config.MODEL_PATH
+                )
+                if not os.path.exists(model_path):
+                    raise RuntimeError(f'Model not found at {model_path}')
 
-        from tensorflow.keras.models import load_model
-
-        _model = load_model(model_path)
+                _model = load_model_from_disk(model_path)
     return _model
+
+
+def warmup_input():
+    """Build the (1, 128, 128, 3) zeros tensor used for warm-up."""
+    import numpy as np
+    from preprocessing import INPUT_SIZE
+
+    return np.zeros((1, *INPUT_SIZE, 3), dtype=np.float32)
+
+
+def warmup_model():
+    """Load the model if needed and run one prediction on a dummy tensor."""
+    model = get_model()
+    return model.predict(warmup_input())
 
 
 # Function to make prediction
@@ -134,6 +164,20 @@ def health_check():
         'service': 'Deepfake Speech Detection ML Service',
         'model_present': os.path.exists(current_app.config['MODEL_PATH']),
     })
+
+
+@api.route('/api/warmup', methods=['POST'])
+def warmup():
+    """Eagerly load the model so the first prediction avoids the load cost.
+
+    This route is intentionally open for now; once the optional API key for
+    /api/predict lands (task 019), it should require the same key.
+    """
+    try:
+        warmup_model()
+    except RuntimeError as exc:
+        return error_response(str(exc), 'SERVICE_UNAVAILABLE', 503)
+    return jsonify({'loaded': True})
 
 
 @api.route('/api/spectrograms/<filename>', methods=['GET'])
@@ -304,6 +348,18 @@ def create_app(config_object=None):
     app.register_error_handler(500, handle_internal_server_error)
 
     app.register_blueprint(api)
+
+    if app.config.get('WARMUP_ON_START') and os.path.exists(app.config['MODEL_PATH']):
+        # Warm up inside an app context so get_model() sees this app's config.
+        with app.app_context():
+            try:
+                warmup_model()
+            except Exception:
+                app.logger.warning(
+                    'Model warm-up failed; service will stay up and retry on first prediction',
+                    exc_info=True,
+                )
+
     return app
 
 

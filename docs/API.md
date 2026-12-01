@@ -55,7 +55,40 @@ Liveness probe. Does not load the model, so it is cheap to poll.
 }
 ```
 
-`model_present` is `false` when `MODEL_PATH` does not exist on disk.
+`model_present` is `false` when `MODEL_PATH` does not exist on disk. This endpoint never loads the
+model, so it stays cheap even while weights are missing or being downloaded.
+
+---
+
+## POST /api/warmup
+
+Load the Keras model (if it is not loaded already) and run one prediction on a zeros tensor of shape
+`(1, 128, 128, 3)`, so the first real prediction does not pay the model load latency. Repeated calls
+reuse the cached model but do run the dummy prediction again.
+
+This endpoint is **currently unauthenticated**. Once the optional API key for `POST /api/predict`
+lands, `/api/warmup` will accept the same key; clients should not rely on it remaining open.
+
+**200**
+
+```json
+{
+  "loaded": true
+}
+```
+
+**503** — weights missing:
+
+```json
+{
+  "error": "Model not found at deepfake_audio_detection_model.h5",
+  "code": "SERVICE_UNAVAILABLE"
+}
+```
+
+Set `WARMUP_ON_START=true` to perform the same warm-up automatically during startup, before the
+service accepts traffic. Warm-up only runs when the weights file exists; if it fails for any other
+reason the service logs a warning and keeps running, retrying the load on the first prediction.
 
 ---
 
@@ -205,3 +238,4 @@ These endpoints require an authenticated session; the username is taken from
 | Minimum RMS | `1e-4` | `MIN_RMS` |
 | Sample rate | 16 kHz | — (fixed) |
 | Model input | 128 × 128 × 3 | — (fixed) |
+| Model warm-up on start | false | `WARMUP_ON_START` |

@@ -10,6 +10,7 @@ class Config:
 
     # Model
     MODEL_PATH = os.getenv('MODEL_PATH', 'deepfake_audio_detection_model.h5')
+    WARMUP_ON_START = os.getenv('WARMUP_ON_START', 'False').lower() == 'true'
 
     # Uploads
     UPLOAD_FOLDER = os.getenv('UPLOAD_FOLDER', 'uploads')
