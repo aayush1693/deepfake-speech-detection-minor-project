@@ -4,6 +4,7 @@ Content and filename checks stay dependency-free. Audio signal checks import
 librosa lazily so validator-only tests do not need the audio stack.
 """
 
+import hashlib
 import os
 from collections import namedtuple
 
@@ -28,6 +29,9 @@ AUDIO_CONTENT_EXTENSIONS = {
 }
 
 HEADER_SIZE = 8192
+
+# 1 MB streaming reads keep the ~85 MB weights file out of memory while hashing.
+CHECKSUM_CHUNK_SIZE = 1024 * 1024
 
 
 def allowed_audio_file(filename, allowed_extensions=ALLOWED_AUDIO_EXTENSIONS):
@@ -168,3 +172,42 @@ def validate_audio_signal(
 def is_downloadable_model(path):
     """Return True when the weights file exists on disk."""
     return bool(path) and os.path.exists(path)
+
+
+def compute_model_checksum(path, chunk_size=CHECKSUM_CHUNK_SIZE):
+    """Return the SHA-256 hex digest of *path* using bounded, streaming reads.
+
+    The file is read in 1 MB chunks by default so verifying the large weights
+    artifact does not require loading it into memory.
+    """
+    if chunk_size <= 0:
+        raise ValueError('chunk_size must be positive')
+
+    digest = hashlib.sha256()
+    with open(path, 'rb') as handle:
+        for chunk in iter(lambda: handle.read(chunk_size), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def checksum_matches(actual, expected):
+    """Return True when *actual* matches *expected* (case-insensitively).
+
+    An empty expected digest means verification is not configured, which is
+    always considered a match.
+    """
+    if not expected:
+        return True
+    return actual.strip().lower() == expected.strip().lower()
+
+
+def verify_model_checksum(path, expected):
+    """Return True when the SHA-256 of *path* matches *expected*.
+
+    An empty *expected* digest skips verification and returns True. An
+    incorrect digest returns False rather than raising, so callers decide how
+    to surface the failure (for example ``get_model`` raises ``RuntimeError``).
+    """
+    if not expected:
+        return True
+    return checksum_matches(compute_model_checksum(path), expected)

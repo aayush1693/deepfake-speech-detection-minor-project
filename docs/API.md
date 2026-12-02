@@ -51,12 +51,37 @@ Liveness probe. Does not load the model, so it is cheap to poll.
 {
   "status": "UP",
   "service": "Deepfake Speech Detection ML Service",
-  "model_present": true
+  "model_present": true,
+  "model_checksum_ok": null
 }
 ```
 
 `model_present` is `false` when `MODEL_PATH` does not exist on disk. This endpoint never loads the
 model, so it stays cheap even while weights are missing or being downloaded.
+
+`model_checksum_ok` is `null` when no `MODEL_SHA256` is configured. Otherwise it is `true` when the
+file's SHA-256 matches the configured digest, and `false` when the digest differs or the file is
+missing. Hashing streams the file in 1 MB chunks; no model load is triggered.
+
+---
+
+## GET /api/model
+
+Report model metadata without loading the weights.
+
+**200**
+
+```json
+{
+  "model_path": "deepfake_audio_detection_model.h5",
+  "model_present": true,
+  "model_loaded": false,
+  "model_checksum_ok": null
+}
+```
+
+`model_loaded` becomes `true` only after a successful load (via `/api/warmup` or a prediction).
+`model_checksum_ok` follows the same rules as on `/api/health`.
 
 ---
 
@@ -85,6 +110,19 @@ lands, `/api/warmup` will accept the same key; clients should not rely on it rem
   "code": "SERVICE_UNAVAILABLE"
 }
 ```
+
+**503** — `MODEL_SHA256` is configured and the file digest differs:
+
+```json
+{
+  "error": "Model checksum mismatch for deepfake_audio_detection_model.h5: expected <digest>, got <digest>",
+  "code": "SERVICE_UNAVAILABLE"
+}
+```
+
+The checksum is verified before `load_model()` is called, so a corrupt weights file never reaches
+TensorFlow. Configure the digest with `sha256sum deepfake_audio_detection_model.h5` (or
+`shasum -a 256` on macOS).
 
 Set `WARMUP_ON_START=true` to perform the same warm-up automatically during startup, before the
 service accepts traffic. Warm-up only runs when the weights file exists; if it fails for any other
@@ -171,7 +209,7 @@ The possible codes are `AUDIO_TOO_SHORT`, `AUDIO_TOO_LONG`, and `AUDIO_SILENT`.
 }
 ```
 
-**503** — weights missing:
+**503** — weights missing, or the configured `MODEL_SHA256` does not match the file digest:
 
 ```json
 {
@@ -180,7 +218,8 @@ The possible codes are `AUDIO_TOO_SHORT`, `AUDIO_TOO_LONG`, and `AUDIO_SILENT`.
 }
 ```
 
-The uploaded file is deleted after inference, whether or not prediction succeeds.
+A checksum failure uses the same envelope and includes both the expected and actual digests in
+`error`. The uploaded file is deleted after inference, whether or not prediction succeeds.
 
 ---
 
@@ -239,3 +278,4 @@ These endpoints require an authenticated session; the username is taken from
 | Sample rate | 16 kHz | — (fixed) |
 | Model input | 128 × 128 × 3 | — (fixed) |
 | Model warm-up on start | false | `WARMUP_ON_START` |
+| Expected model SHA-256 | empty (disabled) | `MODEL_SHA256` |

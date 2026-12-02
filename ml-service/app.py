@@ -22,7 +22,13 @@ from werkzeug.utils import secure_filename
 
 from config import config
 from request_logging import setup_request_logging
-from validators import allowed_audio_content, allowed_audio_file, validate_audio_signal
+from validators import (
+    allowed_audio_content,
+    allowed_audio_file,
+    compute_model_checksum,
+    validate_audio_signal,
+    verify_model_checksum,
+)
 
 _model = None
 _model_lock = threading.Lock()
@@ -103,23 +109,50 @@ def load_model_from_disk(model_path):
     return load_model(model_path)
 
 
+def model_settings():
+    """Return ``(model_path, expected_sha256)`` for the active app context."""
+    if has_app_context():
+        return (
+            current_app.config['MODEL_PATH'],
+            current_app.config.get('MODEL_SHA256', ''),
+        )
+    return config.MODEL_PATH, config.MODEL_SHA256
+
+
+def model_checksum_status():
+    """Return None when no digest is configured, otherwise a match boolean."""
+    model_path, expected = model_settings()
+    if not expected:
+        return None
+    if not os.path.exists(model_path):
+        return False
+    return verify_model_checksum(model_path, expected)
+
+
 def get_model():
     """Return the shared Keras model, loading it on first use.
 
     Loading lazily means the service can start (and answer /api/health)
     even when the weights file has not been downloaded yet. A lock with
     double-checked locking guarantees that concurrent first callers share a
-    single model object instead of each loading their own copy.
+    single model object instead of each loading their own copy. When a digest
+    is configured the weights are verified before TensorFlow ever sees them,
+    so a truncated or replaced file fails with a clear message.
     """
     global _model
     if _model is None:
         with _model_lock:
             if _model is None:
-                model_path = (
-                    current_app.config['MODEL_PATH'] if has_app_context() else config.MODEL_PATH
-                )
+                model_path, expected = model_settings()
                 if not os.path.exists(model_path):
                     raise RuntimeError(f'Model not found at {model_path}')
+
+                if expected and not verify_model_checksum(model_path, expected):
+                    actual = compute_model_checksum(model_path)
+                    raise RuntimeError(
+                        f'Model checksum mismatch for {model_path}: '
+                        f'expected {expected}, got {actual}'
+                    )
 
                 _model = load_model_from_disk(model_path)
     return _model
@@ -163,6 +196,19 @@ def health_check():
         'status': 'UP',
         'service': 'Deepfake Speech Detection ML Service',
         'model_present': os.path.exists(current_app.config['MODEL_PATH']),
+        'model_checksum_ok': model_checksum_status(),
+    })
+
+
+@api.route('/api/model', methods=['GET'])
+def model_info():
+    """Report model metadata, including checksum state, without loading it."""
+    model_path = current_app.config['MODEL_PATH']
+    return jsonify({
+        'model_path': model_path,
+        'model_present': os.path.exists(model_path),
+        'model_loaded': _model is not None,
+        'model_checksum_ok': model_checksum_status(),
     })
 
 

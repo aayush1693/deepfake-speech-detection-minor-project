@@ -59,6 +59,21 @@ versioned** — see `.gitignore`. To run inference, place the file at
 The service still starts without the weights: `/api/health` reports `model_present: false`
 and `/api/predict` returns `503` with a clear message.
 
+You can pin the expected SHA-256 digest so a truncated or replaced file is rejected before
+TensorFlow tries to load it. Compute the digest once after downloading the weights:
+
+```bash
+sha256sum ml-service/deepfake_audio_detection_model.h5
+# On macOS: shasum -a 256 ml-service/deepfake_audio_detection_model.h5
+```
+
+Put the printed hex value in `MODEL_SHA256` in `.env` (or export it in the environment). The
+service hashes the file in 1 MB streaming chunks and compares the result on every model load;
+on a mismatch `/api/predict` and `/api/warmup` return `503` with both the expected and actual
+digests in the error message. Leave `MODEL_SHA256` empty (the default) to skip verification.
+Both `/api/health` and `/api/model` expose `model_checksum_ok`, which is `null` when no digest
+is configured and a boolean otherwise.
+
 ## Getting started
 
 ### 1. Configuration
@@ -108,7 +123,27 @@ docker compose up --build
 ### `GET /api/health`
 
 ```json
-{ "status": "UP", "service": "Deepfake Speech Detection ML Service", "model_present": true }
+{
+  "status": "UP",
+  "service": "Deepfake Speech Detection ML Service",
+  "model_present": true,
+  "model_checksum_ok": null
+}
+```
+
+`model_checksum_ok` is `null` when `MODEL_SHA256` is not configured, and `true`/`false` otherwise.
+
+### `GET /api/model`
+
+Reports model metadata without loading the weights:
+
+```json
+{
+  "model_path": "deepfake_audio_detection_model.h5",
+  "model_present": true,
+  "model_loaded": false,
+  "model_checksum_ok": null
+}
 ```
 
 ### `POST /api/predict`

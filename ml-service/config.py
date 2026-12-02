@@ -10,6 +10,8 @@ class Config:
 
     # Model
     MODEL_PATH = os.getenv('MODEL_PATH', 'deepfake_audio_detection_model.h5')
+    # Expected SHA-256 of the weights file; empty disables verification.
+    MODEL_SHA256 = os.getenv('MODEL_SHA256', '')
     WARMUP_ON_START = os.getenv('WARMUP_ON_START', 'False').lower() == 'true'
 
     # Uploads

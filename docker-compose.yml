@@ -19,6 +19,7 @@ services:
     build: ./ml-service
     environment:
       MODEL_PATH: /app/models/deepfake_audio_detection_model.h5
+      MODEL_SHA256: ${MODEL_SHA256:-}
       CORS_ORIGINS: http://localhost:3000
       TRANSCRIBE_API_URL: ${TRANSCRIBE_API_URL:-}
       TRANSCRIBE_API_TOKEN: ${TRANSCRIBE_API_TOKEN:-}
